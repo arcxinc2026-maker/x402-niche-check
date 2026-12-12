@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: x402-niche-check
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: X402_ENV
+        value: development
+      - key: X402_PAY_TO
+        sync: false
+      - key: CDP_API_KEY_ID
+        sync: false
+      - key: CDP_API_KEY_SECRET
+        sync: false

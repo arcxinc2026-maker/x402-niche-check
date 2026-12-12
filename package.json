@@ -1,0 +1,27 @@
+{
+  "name": "x402-niche-check",
+  "version": "1.0.0",
+  "description": "Pay-per-call x402 service: how crowded is a planned agent service?",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --max-old-space-size=400 src/index.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@coinbase/cdp-sdk": "^1.64.1",
+    "@x402/core": "^2.34.0",
+    "@x402/evm": "^2.34.0",
+    "@x402/express": "^2.34.0",
+    "@x402/extensions": "^2.34.0",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@x402/fetch": "^2.34.0"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}
