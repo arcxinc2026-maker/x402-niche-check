@@ -7,7 +7,7 @@ import http from 'node:http';
 import { createApp, rateLimiter } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { Payments } from '../src/payments.js';
-import { fakeCatalog, listen, disabledPayments } from './helpers.js';
+import { fakeCatalog, listen, disabledPayments, BUYER_FIXTURE } from './helpers.js';
 
 const PAY_TO = '0x2222222222222222222222222222222222222222';
 
@@ -277,5 +277,67 @@ test('x402: payments recover on their own once the facilitator comes back', asyn
     payments.stop();
     revived.closeAllConnections?.();
     await new Promise((r) => revived.close(r));
+  }
+});
+
+test('x402: every paid route demands payment, then serves and settles once each', async () => {
+  const s = await paidStack({ catalog: fakeCatalog(BUYER_FIXTURE) });
+  try {
+    const urls = [
+      `${s.app.url}/v1/recommend?task=web%20search&max_price=0.01`,
+      `${s.app.url}/v1/route?tasks=web%20search%7Cweather%20forecast&budget=0.05`,
+    ];
+    for (const u of urls) {
+      const unpaid = await fetch(u);
+      assert.equal(unpaid.status, 402, u);
+      const req = JSON.parse(Buffer.from(unpaid.headers.get('payment-required'), 'base64').toString('utf8'));
+      assert.equal(req.accepts[0].amount, '10000');
+      assert.equal(req.accepts[0].payTo.toLowerCase(), PAY_TO);
+      assert.ok(!(await unpaid.text()).includes('s2.example'), '402 leaks no paid data');
+    }
+    const pay = await payingFetch();
+    const rec = await pay(urls[0]);
+    assert.equal(rec.status, 200);
+    assert.equal((await rec.json()).recommendations[0].host, 's2.example');
+    const route = await pay(urls[1]);
+    assert.equal(route.status, 200);
+    assert.equal((await route.json()).feasible, true);
+    assert.equal(s.fac.seen.settle, 2);
+
+    const bad = await pay(`${s.app.url}/v1/route?tasks=only%20one&budget=1`);
+    assert.equal(bad.status, 400);
+    assert.equal(s.fac.seen.settle, 2, 'invalid input is not charged');
+
+    const health = await (await fetch(`${s.app.url}/health`)).json();
+    assert.equal(health.usage.byRoute['/v1/recommend'].paid200, 1);
+    assert.equal(health.usage.byRoute['/v1/route'].paid200, 1);
+    assert.equal(health.usage.byRoute['/v1/route'].invalid400, 1);
+    assert.equal(health.usage.byRoute['/v1/check'].paid200, 0);
+    assert.equal(health.usage.paid200, 2);
+    assert.deepEqual(health.payments.paidRoutes, ['/v1/check', '/v1/recommend', '/v1/route']);
+  } finally {
+    await s.close();
+  }
+});
+
+test('new routes: fail closed without payments; free samples work', async () => {
+  const config = loadConfig({});
+  const app = await serve(createApp({ config, catalog: fakeCatalog(BUYER_FIXTURE), payments: new Payments(config) }));
+  try {
+    for (const p of ['/v1/recommend?task=web%20search', '/v1/route?tasks=web%20search%7Cweather&budget=1']) {
+      const r = await fetch(app.url + p);
+      assert.equal(r.status, 503, p);
+      assert.ok(!(await r.text()).includes('s2.example'));
+    }
+    const rec = await (await fetch(`${app.url}/v1/sample?route=recommend`)).json();
+    assert.equal(rec.route, 'recommend');
+    assert.equal(rec.recommendations.length, 3);
+    const route = await (await fetch(`${app.url}/v1/sample?route=route`)).json();
+    assert.equal(route.feasible, true);
+    assert.equal((await (await fetch(`${app.url}/v1/sample?route=bogus`)).json()).route, 'check');
+    const spec = await (await fetch(`${app.url}/openapi.json`)).json();
+    assert.ok(spec.paths['/v1/recommend'] && spec.paths['/v1/route']);
+  } finally {
+    await app.close();
   }
 });

@@ -29,6 +29,19 @@ export const RAW_FIXTURE = [
   rawItem({ url: 'https://odd.example/quote', name: 'OddCoin', description: 'Freight quote in an unknown token', amount: '5', asset: '0x9999999999999999999999999999999999999999', extra: { name: 'Mystery' }, calls: 10, payers: 3 }),
 ];
 
+// Extra listings for the buyer-side routes: real sellers, a thin one, a whale-only one,
+// an unreadable price, and a host whose routes all show identical scripted traffic.
+export const BUYER_FIXTURE = [
+  ...RAW_FIXTURE,
+  rawItem({ url: 'https://s1.example/search', name: 'FindIt', description: 'web search results for a query', amount: '7000', calls: 22730, payers: 130 }),
+  rawItem({ url: 'https://s2.example/web-search', name: 'CheapSearch', description: 'web search ranked results', amount: '1000', calls: 6576, payers: 155 }),
+  rawItem({ url: 'https://s3.example/search/web', name: 'NewSearch', description: 'web search', amount: '500', calls: 3, payers: 2 }),
+  rawItem({ url: 'https://s4.example/web/search', name: 'WhaleSearch', description: 'web search', amount: '200', calls: 9000, payers: 1 }),
+  rawItem({ url: 'https://s5.example/search', name: 'OddSearch', description: 'web search in an unknown token', amount: '5', asset: '0x9999999999999999999999999999999999999999', extra: { name: 'Mystery' }, calls: 50, payers: 10 }),
+  rawItem({ url: 'https://wx.example/forecast', name: 'PaidWeather', description: 'weather forecast by city', amount: '2000', calls: 700, payers: 113 }),
+  ...['ping', 'time', 'uuid', 'random', 'ip', 'status'].map((r, i) => rawItem({ url: `https://farm.example/x/${r}`, name: 'Farm', description: `utility ${r} web search helper`, amount: '5000', calls: 152000 + i * 100, payers: 320 + i })),
+];
+
 export function fakeCatalog(raw = RAW_FIXTURE, { loadedAt = Date.now(), ready = true } = {}) {
   const items = raw.map(normalizeItem).filter(Boolean);
   return {

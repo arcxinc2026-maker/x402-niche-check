@@ -2,6 +2,7 @@
 // Measured values come straight from the catalog; derived values are labelled.
 
 import { search } from './search.js';
+import { scriptedHosts } from './recommend.js';
 
 export const THRESHOLDS = Object.freeze({
   tractionPayers: 5, // an endpoint "has traction" at >= 5 paying wallets in 30 days
@@ -199,9 +200,13 @@ export function checkNiche(catalog, query, { limit = 15 } = {}) {
 // than `minPayers` paying wallets are excluded so one wallet hammering an endpoint
 // (often the seller's own) cannot top the list.
 export function topEndpoints(catalog, { by = 'spend', limit = 50, minPayers = 5 } = {}) {
+  const scripted = scriptedHosts(catalog.items);
+  let excludedScripted = 0;
   const rows = [];
   for (const item of catalog.items) {
     if (item.payers30d === null || item.calls30d === null || item.payers30d < minPayers) continue;
+    // Hosts whose routes all show identical heavy traffic look scripted; leave them out.
+    if (scripted.has(item.host)) { excludedScripted++; continue; }
     const cpp = item.calls30d / item.payers30d;
     const spend = item.priceUsd === null ? null : item.priceUsd * item.calls30d;
     if (by === 'spend' && spend === null) continue;
@@ -214,8 +219,9 @@ export function topEndpoints(catalog, { by = 'spend', limit = 50, minPayers = 5 
     by,
     minPayers,
     eligibleEndpoints: rows.length,
+    excludedScriptedPattern: excludedScripted,
     snapshotAt: new Date(catalog.loadedAt).toISOString(),
-    note: 'estSpendUsd is derived: listed price x 30-day calls. Counts cover the Coinbase catalog only.',
+    note: 'estSpendUsd is derived: listed price x 30-day calls. Counts cover the Coinbase catalog only. Endpoints on hosts with a scripted-traffic pattern are excluded (heuristic).',
     top: rows.slice(0, capped).map((r) => ({
       host: r.item.host,
       path: r.item.path.slice(0, 80),

@@ -5,7 +5,9 @@ import { tokenize, buildIndex, search } from '../src/search.js';
 import { checkNiche, topEndpoints } from '../src/verdict.js';
 import { loadConfig } from '../src/config.js';
 import { parseCheckQuery } from '../src/app.js';
-import { rawItem, fakeCatalog, USDC_BASE } from './helpers.js';
+import { rawItem, fakeCatalog, USDC_BASE, BUYER_FIXTURE } from './helpers.js';
+import { recommend, routeBudget, scriptedHosts } from '../src/recommend.js';
+import { parseRecommendQuery, parseRouteQuery } from '../src/app.js';
 
 test('normalize: reads USDC price, usage and host', () => {
   const n = normalizeItem(rawItem({ url: 'https://www.Example.com/a?x=1', amount: '20000', calls: 10, payers: 4 }));
@@ -212,4 +214,106 @@ test('top: ranks by spend, payers and repeat use, and hides thin-buyer endpoints
   const rep = topEndpoints(c, { by: 'repeat' }).top.map((t) => t.callsPerPayer);
   assert.deepEqual(rep, [...rep].sort((a, b) => b - a));
   assert.equal(topEndpoints(fakeCatalog([]), {}).top.length, 0);
+});
+
+const buyers = () => fakeCatalog(BUYER_FIXTURE);
+
+test('scripted traffic: a host with identical heavy traffic on every route is detected, real suites are not', () => {
+  const c = buyers();
+  const hosts = scriptedHosts(c.items);
+  assert.deepEqual([...hosts], ['farm.example']);
+  const suite = ['a', 'b', 'c', 'd', 'e', 'f'].map((r) => rawItem({ url: `https://suite.example/${r}`, description: `scrape ${r}`, calls: 6500, payers: 154 }));
+  assert.equal(scriptedHosts(fakeCatalog(suite).items).size, 0, 'uniform but modest use is not flagged');
+});
+
+test('top: scripted hosts are left out of the leaderboard and counted', () => {
+  const t = topEndpoints(buyers(), { by: 'spend' });
+  assert.ok(!t.top.some((x) => x.host === 'farm.example'));
+  assert.equal(t.excludedScriptedPattern, 6);
+});
+
+test('recommend: proven sellers first, then by buyers and price; suspect ones last', () => {
+  const r = recommend(buyers(), 'web search', { limit: 25 });
+  const hosts = r.recommendations.map((x) => x.host);
+  assert.deepEqual(hosts.slice(0, 2), ['s2.example', 's1.example']);
+  assert.equal(r.recommendations[0].evidence, 'PROVEN');
+  const ev = Object.fromEntries(r.recommendations.map((x) => [x.host, x.evidence]));
+  assert.equal(ev['s3.example'], 'THIN');
+  assert.equal(ev['s4.example'], 'SUSPECT');
+  assert.equal(ev['farm.example'], 'SUSPECT');
+  assert.ok(hosts.indexOf('s3.example') < hosts.indexOf('s4.example'));
+  assert.ok(hosts.indexOf('s4.example') > hosts.indexOf('s1.example'));
+  assert.equal(r.found, true);
+  assert.equal(r.recommendations[0].rank, 1);
+});
+
+test('recommend: price ceiling removes dearer and unreadable-price endpoints and says so', () => {
+  const r = recommend(buyers(), 'web search', { maxPriceUsd: 0.002 });
+  assert.ok(r.recommendations.every((x) => x.priceUsd !== null && x.priceUsd <= 0.002));
+  assert.ok(!r.recommendations.some((x) => x.host === 's1.example' || x.host === 's5.example'));
+  assert.ok(r.summary.excludedOverPrice >= 1);
+  assert.equal(r.summary.excludedPriceUnreadable, 1);
+});
+
+test('recommend: nothing found is reported plainly', () => {
+  const r = recommend(buyers(), 'violin tuning pitch detection');
+  assert.equal(r.found, false);
+  assert.deepEqual(r.recommendations, []);
+});
+
+test('route: cheapest plan uses proven sellers and fits the budget', () => {
+  const r = routeBudget(buyers(), ['web search', 'weather forecast'], 0.05);
+  assert.equal(r.feasible, true);
+  assert.deepEqual(r.cheapestPlan.picks.map((p) => p.host), ['s2.example', 'wx.example']);
+  assert.equal(r.cheapestPlan.totalUsd, 0.003);
+  assert.ok(r.cheapestPlan.picks.every((p) => p.evidence === 'PROVEN'));
+  assert.ok(r.bestWithinBudget.totalUsd <= 0.05);
+  assert.equal(r.bestWithinBudget.unspentUsd, Math.round((0.05 - r.bestWithinBudget.totalUsd) * 1e6) / 1e6);
+});
+
+test('route: never picks suspect or unreadable-price endpoints, even when cheaper', () => {
+  const r = routeBudget(buyers(), ['web search', 'weather forecast'], 1);
+  const hosts = [...r.cheapestPlan.picks, ...r.bestWithinBudget.picks].map((p) => p.host);
+  assert.ok(!hosts.includes('s4.example') && !hosts.includes('s5.example') && !hosts.includes('farm.example'));
+});
+
+test('route: over budget and unserved tasks are explained, not guessed', () => {
+  const tight = routeBudget(buyers(), ['web search', 'weather forecast'], 0.001);
+  assert.equal(tight.feasible, false);
+  assert.equal(tight.bestWithinBudget, null);
+  assert.match(tight.reason, /over the budget by/);
+  const missing = routeBudget(buyers(), ['web search', 'violin tuning pitch detection'], 1);
+  assert.equal(missing.feasible, false);
+  assert.deepEqual(missing.unservedTasks, ['violin tuning pitch detection']);
+  assert.equal(missing.cheapestPlan.picks.length, 1);
+});
+
+test('route: falls back to thin evidence only when nothing is proven, and flags it', () => {
+  const c = fakeCatalog([
+    rawItem({ url: 'https://t.example/ocr', description: 'invoice ocr', amount: '3000', calls: 4, payers: 2 }),
+    rawItem({ url: 'https://u.example/geo', description: 'geocode address', amount: '1000', calls: 400, payers: 56 }),
+  ]);
+  const r = routeBudget(c, ['invoice ocr', 'geocode address'], 1);
+  const ocr = r.cheapestPlan.picks.find((p) => p.task === 'invoice ocr');
+  assert.equal(ocr.evidence, 'THIN');
+  assert.equal(ocr.evidenceFallback, true);
+  assert.equal(r.cheapestPlan.picks.find((p) => p.task === 'geocode address').evidenceFallback, false);
+});
+
+test('input validation: recommend and route', () => {
+  assert.ok(parseRecommendQuery({}).error);
+  assert.ok(parseRecommendQuery({ task: 'ab' }).error);
+  assert.ok(parseRecommendQuery({ task: 'web search', limit: '26' }).error);
+  assert.ok(parseRecommendQuery({ task: 'web search', max_price: '-1' }).error);
+  assert.ok(parseRecommendQuery({ task: 'web search', max_price: '1e3' }).error);
+  assert.ok(parseRecommendQuery({ task: 'web search', max_price: '0' }).error);
+  assert.deepEqual(parseRecommendQuery({ task: ' web search ', max_price: '0.02', limit: '5' }), { task: 'web search', limit: 5, maxPriceUsd: 0.02 });
+  assert.ok(parseRouteQuery({}).error);
+  assert.ok(parseRouteQuery({ tasks: 'web search', budget: '1' }).error);
+  assert.ok(parseRouteQuery({ tasks: 'a|b|c|d|e|f', budget: '1' }).error);
+  assert.ok(parseRouteQuery({ tasks: 'web search|web search', budget: '1' }).error);
+  assert.ok(parseRouteQuery({ tasks: 'web search|the of', budget: '1' }).error);
+  assert.ok(parseRouteQuery({ tasks: 'web search|weather', budget: 'lots' }).error);
+  assert.ok(parseRouteQuery({ tasks: 'web search|weather' }).error);
+  assert.deepEqual(parseRouteQuery({ tasks: 'web search | weather forecast', budget: '0.05' }), { tasks: ['web search', 'weather forecast'], budgetUsd: 0.05 });
 });

@@ -13,10 +13,23 @@ refreshed every 6 hours.
 
 | Path | Cost | Purpose |
 |---|---|---|
-| `GET /v1/check?q=<description>&limit=<1-50>` | $0.01 USDC per **successful** call | The niche check |
-| `GET /v1/sample` | free | Sample response for a fixed query |
-| `GET /health` | free | Catalog age, payment state, thresholds |
+| `GET /v1/check?q=<description>&limit=<1-50>` | $0.01 | Selling something? How crowded is the niche |
+| `GET /v1/recommend?task=<description>&max_price=<usd>&limit=<1-25>` | $0.01 | Buying something? Best paid endpoints by real buyer evidence, then price |
+| `GET /v1/route?tasks=<a>\|<b>&budget=<usd>` | $0.01 | Two to five tasks and a spending limit: the cheapest workable set |
+| `GET /v1/sample?route=check\|recommend\|route` | free | Sample response for a fixed input |
+| `GET /v1/top?by=spend\|payers\|repeat` | free | Leaderboard of endpoints that actually get paid |
+| `GET /health` | free | Catalog age, payment state, usage counts per route |
 | `GET /openapi.json`, `GET /llms.txt` | free | Machine-readable docs |
+
+Paid calls are charged in USDC only when the response is HTTP 200.
+
+## Buyer evidence
+
+`recommend` and `route` label every endpoint: `PROVEN` (5+ paying wallets in 30 days and no
+suspicious pattern), `THIN` (1-4), `NONE`, or `SUSPECT`. `SUSPECT` covers one or two wallets
+making hundreds of calls, and hosts whose routes all show near-identical heavy traffic, which
+fits scripted traffic better than real buying. These are heuristics and are labelled as such.
+The router never picks a `SUSPECT` endpoint or one whose price cannot be read.
 
 ## Verdicts
 
@@ -48,7 +61,7 @@ cannot be read with confidence is returned as `null`, never guessed.
 
 ```bash
 npm ci
-npm test         # 44 tests, including a full paid x402 round trip against a mock facilitator
+npm test         # 61 tests, including full paid x402 round trips against a mock facilitator
 npm start
 ```
 
