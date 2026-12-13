@@ -169,3 +169,11 @@ test('input validation', () => {
   assert.ok(parseCheckQuery({ q: 'weather', limit: '5; drop' }).error);
   assert.deepEqual(parseCheckQuery({ q: '  weather\u0000 forecast ', limit: '7' }), { q: 'weather forecast', limit: 7 });
 });
+
+test('verdict: matches are ordered by coverage, then paying wallets', () => {
+  const r = checkNiche(fakeCatalog(), 'solana token risk check');
+  const payers = r.matches.filter((m) => m.termCoverage === r.matches[0].termCoverage).map((m) => m.payers30d);
+  assert.deepEqual(payers, [...payers].sort((a, b) => b - a));
+  assert.equal(r.matches[0].host, 'a.example');
+  assert.match(r.caveats.join(' '), /other facilitators/);
+});
