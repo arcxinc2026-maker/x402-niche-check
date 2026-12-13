@@ -72,9 +72,11 @@ test('search: empty index and empty query are safe', () => {
   assert.deepEqual(search(null, 'x').hits, []);
 });
 
-test('verdict: CROWDED when >= 3 sellers have traction', () => {
+test('verdict: CROWDED_BUT_TINY when >= 3 sellers have traction but spend is small', () => {
   const r = checkNiche(fakeCatalog(), 'solana token risk check');
-  assert.equal(r.verdict, 'CROWDED');
+  assert.equal(r.verdict, 'CROWDED_BUT_TINY');
+  assert.equal(r.summary.estimatedSpend30dUsd, 227.52);
+  assert.match(r.basis.join(' '), /below the \$1000 line/);
   assert.equal(r.demand, 'PROVEN');
   assert.equal(r.summary.sellersWithTraction, 3);
   assert.equal(r.summary.sellers, 4);
@@ -176,4 +178,25 @@ test('verdict: matches are ordered by coverage, then paying wallets', () => {
   assert.deepEqual(payers, [...payers].sort((a, b) => b - a));
   assert.equal(r.matches[0].host, 'a.example');
   assert.match(r.caveats.join(' '), /other facilitators/);
+});
+
+test('verdict: CROWDED only when estimated spend reaches the size line', () => {
+  const big = ['p', 'q', 'r'].map((h) => rawItem({ url: `https://${h}.example/ocr`, description: 'invoice ocr extraction', amount: '500000', calls: 1000, payers: 50 }));
+  const r = checkNiche(fakeCatalog(big), 'invoice ocr');
+  assert.equal(r.verdict, 'CROWDED');
+  assert.equal(r.summary.estimatedSpend30dUsd, 1500);
+});
+
+test('verdict: crowded with unreadable prices says size is unknown instead of guessing', () => {
+  const odd = ['p', 'q', 'r'].map((h) => rawItem({ url: `https://${h}.example/ocr`, description: 'invoice ocr extraction', asset: '0x9999999999999999999999999999999999999999', extra: { name: 'Mystery' }, calls: 1000, payers: 50 }));
+  const r = checkNiche(fakeCatalog(odd), 'invoice ocr');
+  assert.equal(r.verdict, 'CROWDED');
+  assert.match(r.basis.join(' '), /could not be estimated/);
+});
+
+test('verdict: many listings with 1-4 payers each are not called demand', () => {
+  const thin = Array.from({ length: 30 }, (_, i) => rawItem({ url: `https://t${i}.example/joke`, description: 'random joke generator', calls: 4, payers: 2 }));
+  const r = checkNiche(fakeCatalog(thin), 'joke generator');
+  assert.equal(r.verdict, 'SUPPLY_WITHOUT_DEMAND');
+  assert.equal(r.demand, 'PROVEN');
 });

@@ -75,7 +75,7 @@ test('free routes: index, health, openapi, llms, sample, 404, 405', async () => 
       assert.equal(r.headers.get('x-powered-by'), null);
     }
     const sample = await (await fetch(`${app.url}/v1/sample`)).json();
-    assert.equal(sample.verdict, 'CROWDED');
+    assert.equal(sample.verdict, 'CROWDED_BUT_TINY');
     assert.equal(sample.matches.length, 3);
     assert.match(await (await fetch(`${app.url}/llms.txt`)).text(), /x402 Niche Check/);
     assert.equal((await fetch(`${app.url}/nope`)).status, 404);
@@ -164,12 +164,17 @@ test('x402: paid call returns the verdict and settles exactly once', async () =>
     const r = await pay(`${s.app.url}/v1/check?q=solana%20token%20risk&limit=2`);
     assert.equal(r.status, 200);
     const body = await r.json();
-    assert.equal(body.verdict, 'CROWDED');
+    assert.equal(body.verdict, 'CROWDED_BUT_TINY');
     assert.equal(body.matches.length, 2);
     assert.equal(body.data.stale, false);
     assert.equal(s.fac.seen.verify, 1);
     assert.equal(s.fac.seen.settle, 1);
     assert.ok(r.headers.get('payment-response'), 'settlement receipt header present');
+    await fetch(`${s.app.url}/v1/check?q=weather`);
+    const health = await (await fetch(`${s.app.url}/health`)).json();
+    assert.equal(health.usage.paid200, 1);
+    assert.ok(health.usage.unpaid402 >= 2, 'unpaid probes are counted');
+    assert.ok(health.usage.lastPaidAt);
   } finally {
     await s.close();
   }

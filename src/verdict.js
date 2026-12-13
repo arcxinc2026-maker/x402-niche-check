@@ -9,6 +9,7 @@ export const THRESHOLDS = Object.freeze({
   repeatMinPayers: 3, // ... from at least 3 payers
   provenDemandPayers: 20, // demand is PROVEN at >= 20 payers across matches
   crowdedSellers: 3, // CROWDED at >= 3 sellers with traction
+  tinySpendUsd: 1000, // ... but CROWDED_BUT_TINY when estimated 30-day spend is below this (a policy choice, not a measured cutoff)
 });
 
 const round = (n, dp) => (n === null ? null : Math.round(n * 10 ** dp) / 10 ** dp);
@@ -79,27 +80,43 @@ export function checkNiche(catalog, query, { limit = 15 } = {}) {
   if (payersSum >= T.provenDemandPayers || withRepeat > 0) demand = 'PROVEN';
   else if (payersSum > 0) demand = 'WEAK';
 
+  // Verdict rules, applied in order. Saturation (how many sellers have buyers) is kept
+  // separate from market size (estimated spend), so a busy but tiny niche is not
+  // mistaken for a big one.
+  const estSpend = spendCounted ? spend : null;
   let verdict;
   const basis = [];
   if (rows.length === 0) {
     verdict = 'NO_COMPARABLE_LISTING';
     basis.push('No listed endpoint matched the description.');
     basis.push('This is not evidence of demand: an empty niche can mean nobody wants it.');
-  } else if (demand === 'PROVEN' && tractionSellers.size >= T.crowdedSellers) {
-    verdict = 'CROWDED';
+  } else if (tractionSellers.size === 0) {
+    verdict = 'SUPPLY_WITHOUT_DEMAND';
+    basis.push(
+      `${sellers.size} seller(s) list something similar but none has an endpoint with >= ${T.tractionPayers} paying wallets in 30 days (matched endpoints total ${payersSum} payers).`,
+    );
+  } else if (tractionSellers.size < T.crowdedSellers) {
+    verdict = 'CONTESTED';
+    basis.push(
+      `Only ${tractionSellers.size} seller(s) have an endpoint with >= ${T.tractionPayers} paying wallets in 30 days (rule for crowded: >= ${T.crowdedSellers}).`,
+    );
+  } else {
     basis.push(
       `${tractionSellers.size} sellers each have an endpoint with >= ${T.tractionPayers} paying wallets in 30 days (rule: >= ${T.crowdedSellers}).`,
     );
-  } else if (demand === 'PROVEN') {
-    verdict = 'CONTESTED';
-    basis.push(
-      `Buyers exist (${payersSum} payers across matches, ${withRepeat} endpoints with repeat use) but only ${tractionSellers.size} seller(s) have traction.`,
-    );
-  } else {
-    verdict = 'SUPPLY_WITHOUT_DEMAND';
-    basis.push(
-      `${sellers.size} seller(s) list something similar but matched endpoints total ${payersSum} payers in 30 days.`,
-    );
+    if (estSpend !== null && estSpend < T.tinySpendUsd) {
+      verdict = 'CROWDED_BUT_TINY';
+      basis.push(
+        `Estimated 30-day spend across matches is about $${round(estSpend, 2)}, below the $${T.tinySpendUsd} line for a market of meaningful size.`,
+      );
+    } else {
+      verdict = 'CROWDED';
+      basis.push(
+        estSpend === null
+          ? 'Market size could not be estimated because no matched price was readable.'
+          : `Estimated 30-day spend across matches is about $${round(estSpend, 2)} (>= $${T.tinySpendUsd}).`,
+      );
+    }
   }
 
   // Show the closest matches first, and among equally close ones the most used,
@@ -149,7 +166,7 @@ export function checkNiche(catalog, query, { limit = 15 } = {}) {
         maxUsd: prices.length ? Math.max(...prices) : null,
         medianUsdAmongRepeatUse: round(median(repeatPrices), 6),
       },
-      estimatedSpend30dUsd: spendCounted ? round(spend, 2) : null,
+      estimatedSpend30dUsd: round(estSpend, 2),
     },
     matches,
     matchesTruncated: rows.length > matches.length,

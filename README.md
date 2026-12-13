@@ -20,15 +20,16 @@ refreshed every 6 hours.
 
 ## Verdicts
 
-| Verdict | Rule |
+| Verdict | Rule (applied in order) |
 |---|---|
-| `CROWDED` | Demand proven and 3 or more sellers each have an endpoint with 5+ paying wallets in 30 days |
-| `CONTESTED` | Demand proven but fewer than 3 sellers have traction |
-| `SUPPLY_WITHOUT_DEMAND` | Similar services are listed but have few or no payers |
 | `NO_COMPARABLE_LISTING` | Nothing matched. Not evidence of demand. |
+| `SUPPLY_WITHOUT_DEMAND` | Listings exist, but no seller has an endpoint with 5+ paying wallets in 30 days |
+| `CONTESTED` | 1 or 2 sellers have such an endpoint |
+| `CROWDED_BUT_TINY` | 3 or more do, but estimated 30-day spend across matches is under $1,000 |
+| `CROWDED` | 3 or more do, and estimated 30-day spend is $1,000 or more |
 
-"Demand proven" means 20+ payers across matches, or any endpoint with repeat use
-(3+ calls per payer from 3+ payers). Thresholds are returned in every response.
+The $1,000 line is a policy choice, not a measured cutoff. Thresholds are returned in every
+response. A separate `demand` field (PROVEN / WEAK / NONE) reports buyer activity on its own.
 
 Measured fields (price, calls, payers) come straight from the catalog. Derived fields
 (calls per payer, flags, verdict, estimated spend) are labelled as derived. A price that
