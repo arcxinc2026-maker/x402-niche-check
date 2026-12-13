@@ -2,7 +2,9 @@ services:
   - type: web
     name: x402-niche-check
     runtime: node
-    plan: free
+    plan: starter
+    region: virginia
+    branch: main
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /health
@@ -10,10 +12,9 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: X402_ENV
-        value: development
+        value: production
+      - key: FACILITATOR_URL
+        value: https://facilitator.payai.network
+      # Public receiving address (receive-only; no key is stored anywhere in this service).
       - key: X402_PAY_TO
-        sync: false
-      - key: CDP_API_KEY_ID
-        sync: false
-      - key: CDP_API_KEY_SECRET
-        sync: false
+        value: "0x66F332da50Bc3748f4bC7CB06250560903520Ccd"
