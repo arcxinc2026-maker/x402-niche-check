@@ -341,3 +341,52 @@ test('new routes: fail closed without payments; free samples work', async () => 
     await app.close();
   }
 });
+
+test('discovery: OpenAPI carries x-payment-info and the well-known manifest lists full URLs', async () => {
+  const config = loadConfig({ PUBLIC_URL: 'https://svc.example' });
+  const app = await serve(createApp({ config, catalog: fakeCatalog(), payments: disabledPayments }));
+  try {
+    const spec = await (await fetch(`${app.url}/openapi.json`)).json();
+    for (const p of ['/v1/check', '/v1/recommend', '/v1/route']) {
+      const op = spec.paths[p].get;
+      assert.deepEqual(op['x-payment-info'], { protocols: ['x402'], price: { mode: 'fixed', currency: 'USD', amount: '0.01' } });
+      assert.ok(op.responses['402']);
+    }
+    assert.equal(spec.paths['/v1/sample'].get['x-payment-info'], undefined, 'free routes carry no payment info');
+    assert.equal(spec.servers[0].url, 'https://svc.example');
+    const wk = await fetch(`${app.url}/.well-known/x402`);
+    assert.equal(wk.status, 200);
+    assert.match(wk.headers.get('content-type'), /json/);
+    const m = await wk.json();
+    assert.equal(m.version, 1);
+    assert.deepEqual(m.resources, ['https://svc.example/v1/check', 'https://svc.example/v1/recommend', 'https://svc.example/v1/route']);
+    assert.equal(m.openapiUrl, 'https://svc.example/openapi.json');
+  } finally {
+    await app.close();
+  }
+});
+
+test('discovery: without a configured public URL the manifest uses the request host', async () => {
+  const app = await serve(createApp({ config: loadConfig({}), catalog: fakeCatalog(), payments: disabledPayments }));
+  try {
+    const m = await (await fetch(`${app.url}/.well-known/x402`)).json();
+    assert.ok(m.resources.every((r) => r.startsWith(app.url)));
+  } finally {
+    await app.close();
+  }
+});
+
+test('discovery: a bare unpaid probe of each listed route reaches the 402 before validation', async () => {
+  const s = await paidStack();
+  try {
+    for (const p of ['/v1/check', '/v1/recommend', '/v1/route']) {
+      const r = await fetch(s.app.url + p);
+      assert.equal(r.status, 402, p);
+      const req = JSON.parse(Buffer.from(r.headers.get('payment-required'), 'base64').toString('utf8'));
+      assert.equal(req.accepts[0].amount, '10000');
+      assert.ok(req.extensions?.bazaar?.info, 'bazaar input schema present');
+    }
+  } finally {
+    await s.close();
+  }
+});

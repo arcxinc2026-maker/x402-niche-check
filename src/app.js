@@ -164,6 +164,43 @@ function openapi(config) {
   };
 }
 
+// Discovery metadata in the form x402 indexers read (x402scan's discovery spec):
+// each paid operation carries x-payment-info and documents its 402 response.
+function withPaymentInfo(doc, config) {
+  for (const path of PAID_PATHS) {
+    const op = doc.paths[path]?.get;
+    if (!op) continue;
+    op['x-payment-info'] = {
+      protocols: ['x402'],
+      price: { mode: 'fixed', currency: 'USD', amount: String(config.priceUsd) },
+    };
+    op.responses ??= {};
+    op.responses[402] ??= { description: 'Payment required (x402)' };
+  }
+  return doc;
+}
+
+function baseUrl(config, req) {
+  if (config.publicUrl) return config.publicUrl;
+  const host = req.get('host');
+  return host ? `${req.protocol}://${host}` : '';
+}
+
+function wellKnown(config, req) {
+  const base = baseUrl(config, req);
+  return {
+    version: 1,
+    x402Version: 2,
+    name: 'x402 Niche Check',
+    description:
+      'Market intelligence on the x402 agent economy from real payment data: check a niche before you sell, find proven endpoints before you buy, route several tasks within a budget.',
+    resources: PAID_PATHS.map((p) => `${base}${p}`),
+    openapi: `${base}/openapi.json`,
+    openapiUrl: `${base}/openapi.json`,
+    instructions: `GET the resource with its query parameters (see ${base}/openapi.json). Each call costs $${config.priceUsd} in USDC, charged only on HTTP 200. Free samples: ${base}/v1/sample?route=check|recommend|route`,
+  };
+}
+
 function llmsTxt(config) {
   const base = config.publicUrl || '';
   return [
@@ -269,7 +306,12 @@ export function createApp({ config, catalog, payments, logger = () => {} }) {
     res.status(ready ? 200 : 503).json({ ready });
   });
 
-  app.get('/openapi.json', (req, res) => res.json(openapi(config)));
+  app.get('/openapi.json', (req, res) => {
+    const doc = withPaymentInfo(openapi(config), config);
+    doc.servers = [{ url: baseUrl(config, req) || doc.servers[0].url }];
+    res.json(doc);
+  });
+  app.get('/.well-known/x402', (req, res) => res.json(wellKnown(config, req)));
   app.get('/llms.txt', (req, res) => res.type('text/plain').send(llmsTxt(config)));
 
   const notReady = (res) => {
