@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeItem, cleanText } from '../src/normalize.js';
 import { tokenize, buildIndex, search } from '../src/search.js';
-import { checkNiche } from '../src/verdict.js';
+import { checkNiche, topEndpoints } from '../src/verdict.js';
 import { loadConfig } from '../src/config.js';
 import { parseCheckQuery } from '../src/app.js';
 import { rawItem, fakeCatalog, USDC_BASE } from './helpers.js';
@@ -199,4 +199,17 @@ test('verdict: many listings with 1-4 payers each are not called demand', () => 
   const r = checkNiche(fakeCatalog(thin), 'joke generator');
   assert.equal(r.verdict, 'SUPPLY_WITHOUT_DEMAND');
   assert.equal(r.demand, 'PROVEN');
+});
+
+test('top: ranks by spend, payers and repeat use, and hides thin-buyer endpoints', () => {
+  const c = fakeCatalog();
+  const spend = topEndpoints(c, { by: 'spend' });
+  assert.equal(spend.top[0].host, 'a.example');
+  assert.equal(spend.top[0].estSpendUsd, 220);
+  assert.ok(spend.top.every((t) => t.payers30d >= 5));
+  assert.ok(!spend.top.some((t) => t.host === 'd.example' || t.host === 'odd.example'));
+  assert.equal(topEndpoints(c, { by: 'payers' }).top[0].payers30d, 2236);
+  const rep = topEndpoints(c, { by: 'repeat' }).top.map((t) => t.callsPerPayer);
+  assert.deepEqual(rep, [...rep].sort((a, b) => b - a));
+  assert.equal(topEndpoints(fakeCatalog([]), {}).top.length, 0);
 });

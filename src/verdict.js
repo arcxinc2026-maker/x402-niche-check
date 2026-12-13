@@ -194,3 +194,38 @@ export function checkNiche(catalog, query, { limit = 15 } = {}) {
     ],
   };
 }
+
+// Market leaderboard: which listed endpoints actually get paid. Endpoints with fewer
+// than `minPayers` paying wallets are excluded so one wallet hammering an endpoint
+// (often the seller's own) cannot top the list.
+export function topEndpoints(catalog, { by = 'spend', limit = 50, minPayers = 5 } = {}) {
+  const rows = [];
+  for (const item of catalog.items) {
+    if (item.payers30d === null || item.calls30d === null || item.payers30d < minPayers) continue;
+    const cpp = item.calls30d / item.payers30d;
+    const spend = item.priceUsd === null ? null : item.priceUsd * item.calls30d;
+    if (by === 'spend' && spend === null) continue;
+    rows.push({ item, cpp, spend });
+  }
+  const key = by === 'payers' ? (r) => r.item.payers30d : by === 'repeat' ? (r) => r.cpp : (r) => r.spend;
+  rows.sort((a, b) => key(b) - key(a) || b.item.payers30d - a.item.payers30d);
+  const capped = Math.max(1, Math.min(100, limit));
+  return {
+    by,
+    minPayers,
+    eligibleEndpoints: rows.length,
+    snapshotAt: new Date(catalog.loadedAt).toISOString(),
+    note: 'estSpendUsd is derived: listed price x 30-day calls. Counts cover the Coinbase catalog only.',
+    top: rows.slice(0, capped).map((r) => ({
+      host: r.item.host,
+      path: r.item.path.slice(0, 80),
+      name: r.item.name || null,
+      about: r.item.description.slice(0, 110) || null,
+      priceUsd: r.item.priceUsd,
+      payers30d: r.item.payers30d,
+      calls30d: r.item.calls30d,
+      callsPerPayer: round(r.cpp, 1),
+      estSpendUsd: round(r.spend, 2),
+    })),
+  };
+}

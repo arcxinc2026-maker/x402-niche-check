@@ -1,5 +1,5 @@
 import express from 'express';
-import { checkNiche, THRESHOLDS } from './verdict.js';
+import { checkNiche, topEndpoints, THRESHOLDS } from './verdict.js';
 import { tokenize } from './search.js';
 import { PAID_PATH } from './payments.js';
 import { cleanText } from './normalize.js';
@@ -165,7 +165,7 @@ export function createApp({ config, catalog, payments, logger = () => {} }) {
       service: 'x402 Niche Check',
       what: 'Describe a service you plan to sell to AI agents; get existing x402 sellers, prices, 30-day usage and a crowding verdict.',
       paid: { path: '/v1/check?q=<description>', priceUsd: config.priceUsd, protocol: 'x402 v2 (exact)', chargedOnlyOn: 'HTTP 200' },
-      free: { sample: '/v1/sample', openapi: '/openapi.json', llms: '/llms.txt', health: '/health' },
+      free: { sample: '/v1/sample', top: '/v1/top?by=spend|payers|repeat', openapi: '/openapi.json', llms: '/llms.txt', health: '/health' },
       payments: { state: payments.describe().state, network: payments.describe().network },
       catalog: catalog.status(),
     });
@@ -200,6 +200,23 @@ export function createApp({ config, catalog, payments, logger = () => {} }) {
     }
     res.set('Cache-Control', 'public, max-age=300');
     res.json({ sample: true, note: 'Fixed query, 3 matches. Paid /v1/check accepts any description.', ...sampleCache.body });
+  });
+
+  // Free market overview: what actually gets paid, from the same snapshot.
+  const topCache = new Map();
+  app.get('/v1/top', (req, res) => {
+    if (!catalog.isReady()) return notReady(res);
+    const by = ['spend', 'payers', 'repeat'].includes(req.query.by) ? req.query.by : 'spend';
+    const limit = /^\d{1,3}$/.test(req.query.limit ?? '') ? Number(req.query.limit) : 50;
+    const offset = /^\d{1,4}$/.test(req.query.offset ?? '') ? Number(req.query.offset) : 0;
+    const k = `${catalog.loadedAt}:${by}`;
+    if (!topCache.has(k)) {
+      topCache.clear();
+      topCache.set(k, topEndpoints(catalog, { by, limit: 100 }));
+    }
+    const full = topCache.get(k);
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json({ ...full, top: full.top.slice(offset, offset + Math.max(1, Math.min(100, limit))) });
   });
 
   app.get(PAID_PATH, (req, res) => {

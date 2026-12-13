@@ -78,6 +78,10 @@ test('free routes: index, health, openapi, llms, sample, 404, 405', async () => 
     assert.equal(sample.verdict, 'CROWDED_BUT_TINY');
     assert.equal(sample.matches.length, 3);
     assert.match(await (await fetch(`${app.url}/llms.txt`)).text(), /x402 Niche Check/);
+    const top = await (await fetch(`${app.url}/v1/top?by=payers&limit=2`)).json();
+    assert.equal(top.top.length, 2);
+    assert.equal(top.top[0].host, 'a.example');
+    assert.equal((await fetch(`${app.url}/v1/top?by=bogus&limit=abc`)).status, 200);
     assert.equal((await fetch(`${app.url}/nope`)).status, 404);
     assert.equal((await fetch(`${app.url}/v1/check?q=weather`, { method: 'POST' })).status, 405);
     assert.equal((await fetch(`${app.url}/v1/check`, { method: 'OPTIONS' })).status, 204);
