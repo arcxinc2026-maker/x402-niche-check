@@ -7,7 +7,7 @@ export const PAID = Object.freeze({
     description:
       'x402 niche check: describe a service you plan to sell to AI agents and get the existing ' +
       'x402 sellers, their prices, 30-day payers and calls, and a verdict that separates crowding from market size.',
-    input: { q: 'solana token risk check', limit: 15 },
+    input: { q: 'solana token risk check' },
     properties: {
       q: { type: 'string', description: 'Plain-language description of the planned service (3-300 chars).' },
       limit: { type: 'integer', description: 'Matches to return, 1-50. Default 15.' },
@@ -24,7 +24,7 @@ export const PAID = Object.freeze({
     description:
       'x402 recommend: describe a task and get the best paid x402 endpoints for it, ranked by real ' +
       'buyer evidence (30-day paying wallets, repeat use) and then price, with suspicious traffic patterns demoted.',
-    input: { task: 'web search', max_price: 0.02, limit: 10 },
+    input: { task: 'web search' },
     properties: {
       task: { type: 'string', description: 'Plain-language description of what the agent needs done (3-300 chars).' },
       max_price: { type: 'number', description: 'Optional price ceiling per call in USD.' },
